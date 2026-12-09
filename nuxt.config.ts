@@ -7,11 +7,8 @@ export default defineNuxtConfig({
     "@nuxt/image",
     "@nuxt/ui",
     "@nuxtjs/mdc",
-    "@nuxtjs/supabase",
     "vue-sonner/nuxt",
     "@vite-pwa/nuxt",
-    // Removed @nuxtjs/seo due to Cloudflare Workers incompatibility
-    // Using manual SEO meta tags in app.head instead
   ],
 
   devtools: { enabled: true },
@@ -134,15 +131,26 @@ export default defineNuxtConfig({
     },
   },
 
+  // Public client ids. `/` is prerendered, so these are read at build time.
   runtimeConfig: {
     public: {
       sentry: {
-        dsn: process.env.NUXT_PUBLIC_SENTRY_DSN,
+        dsn:
+          process.env.NUXT_PUBLIC_SENTRY_DSN ||
+          "https://0dc9c1123604f090484de24309302b32@o4510516126220288.ingest.us.sentry.io/4510516128645120",
       },
       googleAnalytics: {
-        id: process.env.NUXT_PUBLIC_GOOGLE_ANALYTICS || '',
+        id: process.env.NUXT_PUBLIC_GOOGLE_ANALYTICS_ID || "G-VTTVDRZ4CJ",
       },
+      // Origin of the game server; empty means same origin (production).
+      gameServer: "",
     },
+  },
+
+  // `npm run dev` runs the game server with wrangler on :8787 next to `nuxt dev`.
+  $development: {
+    runtimeConfig: { public: { gameServer: "http://localhost:8787" } },
+    nitro: { devProxy: { "/api/rooms": "http://localhost:8787/api/rooms" } },
   },
 
   // Build optimizations
@@ -174,7 +182,8 @@ export default defineNuxtConfig({
   },
 
   nitro: {
-    preset: "cloudflare-pages",
+    // Wrapped by worker/index.ts, which adds the game server (see wrangler.jsonc).
+    preset: "cloudflare_module",
     minify: true,
     compressPublicAssets: {
       gzip: true,
@@ -264,28 +273,6 @@ export default defineNuxtConfig({
             },
           },
         },
-        {
-          urlPattern: /\/api\/.*/,
-          handler: "NetworkFirst",
-          options: {
-            cacheName: "api-cache",
-            expiration: {
-              maxEntries: 100,
-              maxAgeSeconds: 60 * 60 * 24, // 1 day
-            },
-          },
-        },
-        {
-          urlPattern: /^https:\/\/.*\.supabase\.co\/.*/,
-          handler: "NetworkFirst",
-          options: {
-            cacheName: "supabase-cache",
-            expiration: {
-              maxEntries: 50,
-              maxAgeSeconds: 60 * 60 * 6, // 6 hours
-            },
-          },
-        },
       ],
     },
     manifest: {
@@ -326,9 +313,5 @@ export default defineNuxtConfig({
       categories: ["games", "entertainment"],
       lang: "es",
     },
-  },
-
-  supabase: {
-    redirect: false,
   },
 })

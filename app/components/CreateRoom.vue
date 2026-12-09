@@ -78,8 +78,7 @@ const onSubmit = async () => {
     });
 
     if (response.success && response.roomId) {
-      // Save settings and creatorId to sessionStorage for the room page to use
-      sessionStorage.setItem(`room_settings_${response.roomId}`, JSON.stringify(response.settings));
+      // The room page joins with this id so the server recognizes the creator as host
       sessionStorage.setItem(`room_creator_${response.roomId}`, response.creatorId);
       navigateTo(`/room/${response.roomId}`);
     }

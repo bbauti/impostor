@@ -18,8 +18,13 @@ const emit = defineEmits<{
 const selectedTarget = ref<string | null>(null);
 const showConfirmation = ref(false);
 
+// Disconnected players are still in the game and can be voted out.
 const activePlayers = computed(() =>
-  props.players.filter(p => p.status === 'playing' && p.id !== props.currentPlayerId)
+  props.players.filter(p => (p.status === 'playing' || p.status === 'disconnected') && p.id !== props.currentPlayerId)
+);
+
+const isSpectator = computed(() =>
+  props.players.find(p => p.id === props.currentPlayerId)?.status === 'spectating'
 );
 
 // Calculate who has voted
@@ -158,6 +163,13 @@ const getVoteTargetName = (targetId: string) => {
         <div class="text-sm mt-1">
           Esperando a los otros jugadores...
         </div>
+      </div>
+
+      <div
+        v-else-if="isSpectator"
+        class="p-6 border border-default rounded-lg text-center text-toned"
+      >
+        Fuiste eliminado: mirá cómo votan los demás.
       </div>
 
       <!-- Voting Interface -->

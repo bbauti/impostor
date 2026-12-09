@@ -23,7 +23,11 @@ const lastTickedSecond = ref(-1);
 let timerInterval: NodeJS.Timeout | null = null;
 
 const activePlayers = computed(() =>
-  props.players.filter(p => p.status === 'playing')
+  props.players.filter(p => p.status === 'playing' || p.status === 'disconnected')
+);
+
+const isSpectator = computed(() =>
+  props.players.find(p => p.id === props.currentPlayerId)?.status === 'spectating'
 );
 
 const spectators = computed(() =>
@@ -134,6 +138,10 @@ onUnmounted(() => {
         >
           <ProseP class="my-0">
             {{ player.name }}
+            <span
+              v-if="player.status === 'disconnected'"
+              class="text-xs text-dimmed"
+            >(desconectado)</span>
           </ProseP>
           <UBadge
             v-if="player.id === currentPlayerId"
@@ -167,6 +175,7 @@ onUnmounted(() => {
 
     <!-- Call Vote Button -->
     <UButton
+      v-if="!isSpectator"
       class="flex mx-auto w-fit"
       size="xl"
       @click="emit('callVote')"

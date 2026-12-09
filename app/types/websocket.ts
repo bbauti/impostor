@@ -17,7 +17,7 @@ export interface RoomUpdatePayload {
 export interface RoleAssignedPayload {
   role: "impostor" | "player"
   word: string | null
-  category?: string
+  category?: string | null
 }
 
 export interface PhaseChangePayload {
@@ -33,5 +33,5 @@ export interface VoteUpdatePayload {
 
 export interface ErrorPayload {
   message: string
-  code?: string
+  fatal?: boolean
 }

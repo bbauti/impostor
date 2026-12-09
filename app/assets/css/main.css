@@ -73,3 +73,10 @@ a,
 [role="button"] {
   touch-action: manipulation;
 }
+
+/* Open chat panel (w-80) pushes the page on desktop instead of covering it. */
+@media (min-width: 768px) {
+  html.chat-open body {
+    padding-left: 20rem;
+  }
+}

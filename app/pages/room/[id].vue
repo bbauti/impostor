@@ -1,26 +1,27 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onBeforeUnmount, defineAsyncComponent } from 'vue';
-import type {
-  ConnectPayload,
-  ReconnectPayload,
-  RoomUpdatePayload,
-  RoleAssignedPayload,
-  PhaseChangePayload,
-  VoteUpdatePayload,
-  ErrorPayload
-} from '~/types/websocket';
-import type { GameOverData, PlayerStatus, GameSettings } from '~/types/game';
+import { toast } from 'vue-sonner';
+import type { RoleAssignedPayload, RoomUpdatePayload } from '~/types/websocket';
+import type { ClientRoomInfo, GameOverData, PlayerStatus } from '~/types/game';
 import type { ChatMessage } from '~/types/chat';
 import type { OfflineSettings } from '~/composables/useOfflineGame';
-import { ROLE_REVEAL_DURATION } from '~/utils/constants';
 
 // Lazy load heavy game components
 const GameDiscussion = defineAsyncComponent(() => import('~/components/game/Discussion.vue'));
 const GameVoting = defineAsyncComponent(() => import('~/components/game/Voting.vue'));
 const GameResults = defineAsyncComponent(() => import('~/components/game/Results.vue'));
 
+interface RoomSnapshot {
+  room: ClientRoomInfo;
+  role: RoleAssignedPayload | null;
+  votes: Record<string, string>;
+  voteRound: number;
+  chat: ChatMessage[];
+  gameOver: Omit<GameOverData, 'players'> | null;
+}
+
 const route = useRoute();
-const roomId = route.params.id as string;
+const roomId = (route.params.id as string).toUpperCase();
 
 const isOfflineMode = computed(() => route.query.mode === 'offline');
 
@@ -29,7 +30,7 @@ useHead({
 });
 const offlineSettings = ref<OfflineSettings | null>(null);
 
-const game = useSupabaseGame();
+const game = useGameServer();
 const gameState = useGameState();
 const session = useSession();
 const soundEffects = useSoundEffects();
@@ -42,13 +43,10 @@ const joined = ref(false);
 const showNamePrompt = ref(true);
 const error = ref('');
 const gameOverData = ref<GameOverData | null>(null);
-const roomSettings = ref<GameSettings | null>(null);
-const roomCreatorId = ref<string | null>(null);
 const roomNotFound = ref(false);
 const gameStartTime = ref<number | null>(null);
 const lastPhaseTime = ref<number>(Date.now());
-
-// Timers managed by useTimer composable
+let sessionRefreshStarted = false;
 
 onMounted(async () => {
   if (isOfflineMode.value) {
@@ -66,164 +64,128 @@ onMounted(async () => {
     return;
   }
 
-  // Try to load from sessionStorage first (for room creator)
-  const savedSettings = sessionStorage.getItem(`room_settings_${roomId}`);
-  const savedCreatorId = sessionStorage.getItem(`room_creator_${roomId}`);
-
-  if (savedSettings && savedCreatorId) {
+  // The creator already knows the room exists; everyone else checks first.
+  if (!sessionStorage.getItem(`room_creator_${roomId}`)) {
     try {
-      roomSettings.value = JSON.parse(savedSettings);
-      roomCreatorId.value = savedCreatorId;
-    }
-    catch { /* empty */ }
-  }
-  else {
-    // Load from database (for users joining via link)
-    try {
-      const response = await $fetch(`/api/rooms/${roomId}`);
-      if (response.success) {
-        roomSettings.value = response.settings as GameSettings;
-        roomCreatorId.value = response.creatorId;
-      }
+      await $fetch(`/api/rooms/${roomId}`);
     }
     catch {
-      sentry.logRoom("not_found", roomId);
+      sentry.logRoom('not_found', roomId);
       roomNotFound.value = true;
       return;
     }
   }
 
-  game.on('CONNECT', (payload: unknown) => {
-    const data = payload as ConnectPayload;
-    gameState.setPlayerId(data.playerId);
+  game.on('CONNECT', (payload: { playerId: string }) => {
+    gameState.setPlayerId(payload.playerId);
     joined.value = true;
-
-    session.createSession(data.playerId, playerName.value, roomId);
-
-    startCookieRefresh();
+    showNamePrompt.value = false;
+    session.createSession(payload.playerId, playerName.value, roomId);
+    startSessionRefresh();
   });
 
-  game.on('RECONNECT', (payload: unknown) => {
-    const data = payload as ReconnectPayload;
-    gameState.setPlayerId(data.playerId);
+  game.on('RECONNECT', (payload: { playerId: string }) => {
+    gameState.setPlayerId(payload.playerId);
     joined.value = true;
-
     session.updateActivity();
     session.updateRoomId(roomId);
-
-    startCookieRefresh();
   });
 
-  game.on('ROOM_UPDATE', (payload: unknown) => {
-    const roomUpdate = payload as RoomUpdatePayload;
-    if (gameState.phase.value !== 'waiting' && roomUpdate.room.phase === 'waiting') {
-      roomUpdate.room.phase = gameState.phase.value;
+  // Full room state on every (re)connect: restores role, votes and chat without replaying sounds.
+  game.on('STATE', (snapshot: RoomSnapshot) => {
+    gameState.updateRoom(snapshot.room);
+    if (snapshot.role) {
+      gameState.setRole(snapshot.role.role === 'impostor', snapshot.role.word, snapshot.role.category);
     }
-    gameState.updateRoom(roomUpdate.room);
-    sentry.metricRoomPlayerCount(roomId, roomUpdate.room.players.length);
+    gameState.clearVotes();
+    Object.entries(snapshot.votes).forEach(([voterId, targetId]) => gameState.setVote(voterId, targetId));
+    gameState.updateVoteRound(snapshot.voteRound);
+    roomChat.setMessages(snapshot.chat);
+    gameOverData.value = snapshot.gameOver
+      ? { ...snapshot.gameOver, players: snapshot.room.players }
+      : null;
+  });
 
+  game.on('ROOM_UPDATE', (payload: RoomUpdatePayload) => {
+    gameState.updateRoom(payload.room);
+    sentry.metricRoomPlayerCount(roomId, payload.room.players.length);
     session.updateActivity();
   });
 
-  game.on('ROLE_ASSIGNED', (payload: unknown) => {
-    const roleData = payload as RoleAssignedPayload;
-    sentry.logPlayer("role_assigned", gameState.currentPlayerId.value || "", { role: roleData.role, roomId });
-    gameState.setRole(roleData.role === 'impostor', roleData.word, roleData.category);
+  game.on('ROLE_ASSIGNED', (payload: RoleAssignedPayload) => {
+    sentry.logPlayer('role_assigned', gameState.currentPlayerId.value || '', { role: payload.role, roomId });
+    gameState.setRole(payload.role === 'impostor', payload.word, payload.category);
   });
 
-  game.on('PHASE_CHANGE', (payload: any) => {
+  game.on('PHASE_CHANGE', (payload: { phase: ClientRoomInfo['phase']; voteRound?: number }) => {
     const now = Date.now();
-    const phaseDuration = now - lastPhaseTime.value;
-    
     sentry.logPhase(payload.phase, { roomId });
-    sentry.metricPhaseChanged(payload.phase, phaseDuration);
-    
+    sentry.metricPhaseChanged(payload.phase, now - lastPhaseTime.value);
     lastPhaseTime.value = now;
     gameState.updatePhase(payload.phase);
 
     if (payload.phase === 'role_reveal') {
       gameStartTime.value = now;
-      game.updatePresenceStatus('playing');
       soundEffects.play('roleReveal');
     }
 
     if (payload.phase === 'voting') {
       gameState.clearVotes();
+      if (payload.voteRound) gameState.updateVoteRound(payload.voteRound);
       soundEffects.play('callVote');
     }
-
-    if (payload.phase === 'discussion') {
-      roomChat.loadMessages(roomId);
-    }
-
-    if (payload.phase === 'role_reveal' && gameState.isHost.value) {
-      timer.setTimeout(() => {
-        game.transitionPhase('discussion');
-      }, ROLE_REVEAL_DURATION);
-    }
   });
 
-  game.on('VOTE_UPDATE', (payload: any) => {
-    if (payload.votes) {
-      Object.entries(payload.votes).forEach(([voterId, targetId]) => {
-        gameState.setVote(voterId, targetId as string);
-      });
-    }
+  game.on('VOTE_UPDATE', (payload: { votes: Record<string, string> }) => {
+    Object.entries(payload.votes).forEach(([voterId, targetId]) => gameState.setVote(voterId, targetId));
   });
 
-  game.on('VOTE_RESULTS', (_payload: unknown) => {
+  game.on('VOTE_RESULTS', () => {
     gameState.clearVotes();
   });
 
-  game.on('GAME_OVER', (payload: unknown) => {
-    const data = payload as Omit<GameOverData, 'players'>;
+  game.on('GAME_OVER', (payload: Omit<GameOverData, 'players'>) => {
     const gameDuration = gameStartTime.value ? Date.now() - gameStartTime.value : 0;
-    
-    sentry.logGameAction("game_over", { 
-      roomId, 
-      winner: data.winner, 
-      playerCount: gameState.players.value.length 
+    sentry.logGameAction('game_over', {
+      roomId,
+      winner: payload.winner,
+      playerCount: gameState.players.value.length
     });
-    sentry.metricGameEnded(data.winner, gameDuration);
-    
-    gameOverData.value = {
-      ...data,
-      players: gameState.players.value
-    };
+    sentry.metricGameEnded(payload.winner, gameDuration);
+
+    gameOverData.value = { ...payload, players: gameState.players.value };
     gameState.updatePhase('ended');
 
-    const isImpostor = data.impostorIds.includes(gameState.currentPlayerId.value || '');
-    const playerWon = (data.winner === 'players' && !isImpostor)
-      || (data.winner === 'impostors' && isImpostor);
+    const isImpostor = payload.impostorIds.includes(gameState.currentPlayerId.value || '');
+    const playerWon = (payload.winner === 'players' && !isImpostor)
+      || (payload.winner === 'impostors' && isImpostor);
     soundEffects.play(playerWon ? 'victory' : 'defeat');
 
     roomChat.clearMessages();
     gameStartTime.value = null;
   });
 
-  // Listen for chat messages
-  game.on('CHAT_MESSAGE', (payload: unknown) => {
-    const message = payload as ChatMessage;
-    roomChat.addMessage(message);
+  game.on('CHAT_MESSAGE', (payload: ChatMessage) => {
+    roomChat.addMessage(payload);
   });
 
-  game.on('ERROR', (payload: any) => {
-    sentry.logError("game_error", undefined, { message: payload.message, roomId });
-    error.value = payload.message || 'Ocurrió un error';
+  // Fatal errors come right before the server closes the socket; the rest are toasts.
+  game.on('ERROR', (payload: { message?: string; fatal?: boolean }) => {
+    sentry.logError('game_error', undefined, { message: payload.message, roomId });
+    const message = payload.message || 'Ocurrió un error';
+    if (!payload.fatal) {
+      toast.error(message);
+      return;
+    }
+    error.value = message;
     showNamePrompt.value = true;
     joined.value = false;
   });
 
-  game.on('ROOM_DELETED', (_payload: any) => {
-    sentry.logRoom("delete", roomId);
-    error.value = 'La sala ha sido cerrada porque todos los jugadores se fueron';
-    showNamePrompt.value = true;
-    joined.value = false;
-
-    setTimeout(() => {
-      navigateTo('/');
-    }, 3000);
-  });
+  // Back within the session window (reload, closed tab): rejoin with the same seat.
+  const saved = session.getSession();
+  if (saved?.playerName) playerName.value = saved.playerName;
+  if (saved?.roomId === roomId && session.isSessionValid()) joinRoom();
 });
 
 onBeforeUnmount(() => {
@@ -234,7 +196,9 @@ onBeforeUnmount(() => {
   session.updateRoomId(undefined);
 });
 
-const startCookieRefresh = () => {
+const startSessionRefresh = () => {
+  if (sessionRefreshStarted) return;
+  sessionRefreshStarted = true;
   timer.setInterval(() => {
     if (joined.value && session.isSessionValid()) {
       session.refreshSession();
@@ -242,7 +206,7 @@ const startCookieRefresh = () => {
   }, 2 * 60 * 1000);
 };
 
-const joinRoom = async () => {
+const joinRoom = () => {
   const name = playerName.value.trim();
 
   if (!name) {
@@ -257,22 +221,9 @@ const joinRoom = async () => {
 
   error.value = '';
 
-  const existingSession = session.getSession();
-
-  // Check if this user is the room creator
-  const savedCreatorId = sessionStorage.getItem(`room_creator_${roomId}`);
-  const isCreator = savedCreatorId && savedCreatorId === roomCreatorId.value;
-
-  // If creator, use creatorId as playerId; otherwise use existing session or generate new
-  const playerId = isCreator ? savedCreatorId : existingSession?.playerId;
-
-  await game.joinRoom(
-    roomId,
-    name,
-    playerId || undefined,
-    roomSettings.value || undefined,
-    roomCreatorId.value || undefined
-  );
+  // The creator plays with the id the server issued; others keep their session id.
+  const creatorId = sessionStorage.getItem(`room_creator_${roomId}`);
+  game.joinRoom(roomId, name, creatorId || session.getSession()?.playerId);
   showNamePrompt.value = false;
 };
 
@@ -284,7 +235,7 @@ const handleCastVote = (targetId: string | null) => {
   game.castVote(targetId);
 
   if (gameState.currentPlayerId.value) {
-      gameState.setVote(gameState.currentPlayerId.value, targetId || '');
+    gameState.setVote(gameState.currentPlayerId.value, targetId || '');
   }
 };
 
@@ -302,16 +253,11 @@ const showChat = computed(() => {
   return joined.value && !isOfflineMode.value && ['discussion', 'voting', 'ended', 'waiting'].includes(phase);
 });
 
-const handleSendMessage = async (content: string) => {
-  if (!gameState.currentPlayerId.value) return;
-
+const handleSendMessage = (content: string) => {
+  if (!roomChat.canSend.value) return;
   sentry.metricChatMessageSent(roomId);
-  await roomChat.sendMessage(
-    roomId,
-    gameState.currentPlayerId.value,
-    playerName.value,
-    content
-  );
+  game.sendChat(content);
+  roomChat.startCooldown();
 };
 </script>
 
@@ -511,7 +457,7 @@ const handleSendMessage = async (content: string) => {
             :secret-word="gameState.secretWord.value"
             :is-impostor="gameState.isImpostor.value"
             :time-limit="gameState.settings.value?.timeLimit || 600"
-            :time-started="gameState.currentRoom.value?.timeStarted || Date.now()"
+            :time-started="gameState.currentRoom.value?.timeStarted ?? 0"
             :current-player-id="gameState.currentPlayerId.value || ''"
             @call-vote="handleCallVote"
           />
@@ -525,7 +471,7 @@ const handleSendMessage = async (content: string) => {
           <GameVoting
             :players="gameState.players.value"
             :current-player-id="gameState.currentPlayerId.value || ''"
-            :has-voted="!!gameState.myVote.value"
+            :has-voted="gameState.myVote.value != null"
             :all-votes="gameState.votes.value"
             @cast-vote="handleCastVote"
           />

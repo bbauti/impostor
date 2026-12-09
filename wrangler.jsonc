@@ -1,25 +1,36 @@
 {
-  "compatibility_flags": ["nodejs_als", "nodejs_compat"],
-  "compatibility_date": "2024-11-01",
-  "version_metadata": {
-    "binding": "CF_VERSION_METADATA"
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "impostor",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  // The Nuxt server build, wrapped by worker/index.ts.
+  "alias": { "nitro-app": "./.output/server/index.mjs" },
+  "assets": { "directory": ".output/public", "binding": "ASSETS" },
+  "durable_objects": {
+    "bindings": [
+      { "name": "ROOMS", "class_name": "Room" },
+      { "name": "LOBBY", "class_name": "Lobby" }
+    ]
   },
-  // Cloudflare Platform Drains for Sentry
-  // To complete setup:
-  // 1. Go to Cloudflare Dashboard > Workers & Pages > Observability
-  // 2. Click "Add destination" and create two destinations:
-  //    - Logs: Name "sentry-logs", Type "Logs", Endpoint: your Sentry OTLP logs URL
-  //    - Traces: Name "sentry-traces", Type "Traces", Endpoint: your Sentry OTLP traces URL
-  // 3. Add header: x-sentry-auth = "sentry sentry_key=YOUR_SENTRY_PUBLIC_KEY"
-  // Find your OTLP endpoints in Sentry: Project Settings > Client Keys > OpenTelemetry (OTLP)
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room", "Lobby"] }],
+  "version_metadata": { "binding": "CF_VERSION_METADATA" },
+  // Destinations forward logs and traces to Sentry (Workers & Pages > Observability).
   "observability": {
-    "logs": {
-      "enabled": true,
-      "destinations": ["sentry-logs"]
-    },
-    "traces": {
-      "enabled": true,
-      "destinations": ["sentry-traces"]
+    "logs": { "enabled": true, "destinations": ["sentry-logs"] },
+    "traces": { "enabled": true, "destinations": ["sentry-traces"] }
+  },
+  "env": {
+    // Game server only, for `npm run dev` and the tests.
+    "dev": {
+      "main": "worker/game.ts",
+      "durable_objects": {
+        "bindings": [
+          { "name": "ROOMS", "class_name": "Room" },
+          { "name": "LOBBY", "class_name": "Lobby" }
+        ]
+      },
+      "observability": { "enabled": false }
     }
   }
 }

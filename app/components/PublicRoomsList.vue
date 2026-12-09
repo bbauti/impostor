@@ -1,8 +1,6 @@
 <script setup lang="ts">
 import type { PublicRoomListItem, PublicRoomsResponse } from '~/types/game';
 import { categories } from '~/data/words';
-import { useDebounceFn } from '@vueuse/core';
-import type { RealtimeChannel } from '@supabase/supabase-js';
 
 const loading = ref(false);
 const error = ref<string>('');
@@ -12,9 +10,8 @@ const totalPages = ref(1);
 const total = ref(0);
 const failedTries = ref(0);
 
-const supabase = useSupabaseClient();
-let roomsChannel: RealtimeChannel | null = null;
-let gameStatesChannel: RealtimeChannel | null = null;
+const REFRESH_MS = 10_000;
+let refreshTimer: ReturnType<typeof setInterval> | undefined;
 
 // Fetch public rooms
 const fetchRooms = async (showLoading = true) => {
@@ -40,69 +37,6 @@ const fetchRooms = async (showLoading = true) => {
   }
 };
 
-// Debounced fetch for real-time updates to prevent excessive API calls
-const debouncedFetchRooms = useDebounceFn(() => {
-  fetchRooms(false);
-}, 300);
-
-// Subscribe to real-time updates
-const subscribeToUpdates = () => {
-  // Subscribe to rooms table changes (new public rooms, updates, deletes)
-  roomsChannel = supabase
-    .channel('public-rooms-changes')
-    .on(
-      'postgres_changes',
-      {
-        event: '*',
-        schema: 'public',
-        table: 'rooms',
-        filter: 'is_public=eq.true'
-      },
-      () => {
-        // Refresh the list when a public room is created, updated, or deleted
-        debouncedFetchRooms();
-      }
-    )
-    .subscribe();
-
-  // Subscribe to game_states table changes (phase changes)
-  gameStatesChannel = supabase
-    .channel('game-states-changes')
-    .on(
-      'postgres_changes',
-      {
-        event: 'UPDATE',
-        schema: 'public',
-        table: 'game_states'
-      },
-      (payload: { old?: { phase?: string }; new?: { phase?: string; room_id?: string } }) => {
-        // Only refresh if phase changed (room might have started/ended)
-        if (payload.new?.phase !== payload.old?.phase) {
-          debouncedFetchRooms();
-        }
-      }
-    )
-    .subscribe();
-};
-
-// Unsubscribe from real-time updates
-const unsubscribeFromUpdates = () => {
-  if (roomsChannel) {
-    const channel = roomsChannel;
-    roomsChannel = null;
-    try {
-      supabase.removeChannel(channel);
-    } catch {}
-  }
-  if (gameStatesChannel) {
-    const channel = gameStatesChannel;
-    gameStatesChannel = null;
-    try {
-      supabase.removeChannel(channel);
-    } catch {}
-  }
-};
-
 // Get category names from IDs
 const getCategoryNames = (categoryIds: string[]) => {
   return categoryIds
@@ -125,18 +59,18 @@ const joinRoom = (roomId: string) => {
 const goToPage = (page: number) => {
   if (page < 1 || page > totalPages.value) return;
   currentPage.value = page;
-  fetchRooms();
 };
 
-// Initialize: fetch rooms and subscribe to real-time updates
+// Poll while the tab is visible; the list only changes when people join or leave.
 onMounted(() => {
   fetchRooms();
-  subscribeToUpdates();
+  refreshTimer = setInterval(() => {
+    if (document.visibilityState === 'visible') fetchRooms(false);
+  }, REFRESH_MS);
 });
 
-// Cleanup: unsubscribe from real-time updates
 onBeforeUnmount(() => {
-  unsubscribeFromUpdates();
+  clearInterval(refreshTimer);
 });
 
 // Re-fetch when page changes

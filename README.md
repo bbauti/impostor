@@ -89,11 +89,23 @@ El juego incluye 16 categorías con cientos de palabras en español:
 
 ## Stack Técnico
 
-- **Frontend:** Nuxt 3, Vue 3, TypeScript
+- **Frontend:** Nuxt 4, Vue 3, TypeScript
 - **UI:** Nuxt UI, TailwindCSS
-- **Backend:** Supabase (Realtime para WebSockets)
-- **Hosting:** Cloudflare Pages
+- **Backend:** Cloudflare Durable Objects: cada sala es un objeto con su estado en SQLite y los WebSockets de sus jugadores (`worker/`)
+- **Hosting:** Cloudflare Workers (`wrangler.jsonc`)
 - **PWA:** Vite PWA
+
+### Desarrollo
+
+```bash
+npm install
+npm run dev      # nuxt dev + servidor del juego (wrangler) en :8787
+npm test         # partida completa contra wrangler dev, con reinicio a mitad de juego
+npm run preview  # build de producción servido por wrangler
+npm run deploy   # build + wrangler deploy
+```
+
+El estado de cada sala se guarda en el Durable Object antes de avisar a los jugadores, así que un deploy o reinicio solo obliga a los clientes a reconectarse: al volver reciben el estado completo (fase, rol, votos y chat).
 
 ---
 

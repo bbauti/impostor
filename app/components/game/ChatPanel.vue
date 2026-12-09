@@ -21,6 +21,9 @@ const isOpen = ref(false);
 const inputMessage = ref('');
 const messagesContainer = ref<HTMLElement | null>(null);
 
+// On desktop the open panel pushes the page instead of covering it (see main.css).
+useHead({ htmlAttrs: { class: computed(() => (isOpen.value ? 'chat-open' : '')) } });
+
 const toggle = () => {
   isOpen.value = !isOpen.value;
 };
@@ -122,7 +125,7 @@ onMounted(() => {
               ? 'bg-primary text-primary-foreground rounded-br-sm'
               : 'bg-elevated border border-default rounded-bl-sm'"
           >
-            <!-- Using v-text to prevent XSS - content is already sanitized server-side but double protection -->
+            <!-- v-text renders player text as plain text -->
             <span v-text="msg.content" />
           </div>
 
