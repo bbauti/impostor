@@ -7,6 +7,7 @@
   // The Nuxt server build, wrapped by worker/index.ts.
   "alias": { "nitro-app": "./.output/server/index.mjs" },
   "assets": { "directory": ".output/public", "binding": "ASSETS" },
+  "routes": [{ "pattern": "impostor.bbauti.ar", "custom_domain": true }],
   "durable_objects": {
     "bindings": [
       { "name": "ROOMS", "class_name": "Room" },
