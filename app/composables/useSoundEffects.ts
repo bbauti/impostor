@@ -79,12 +79,7 @@ export const useSoundEffects = () => {
   }
 
   const play = (type: SoundType) => {
-    if (
-      !import.meta.client ||
-      isMuted.value ||
-      mobileAudioManager.isBackgrounded.value
-    )
-      return
+    if (!import.meta.client || isMuted.value || mobileAudioManager.isBackgrounded.value) return
 
     try {
       const audio = getAudio(type)

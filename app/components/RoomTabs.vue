@@ -35,7 +35,7 @@ const defaultTab = computed(() => isOnline.value ? 'join' : 'create');
     </template>
 
     <template #create>
-      <CreateRoom />
+      <LazyCreateRoom />
     </template>
   </UTabs>
 </template>

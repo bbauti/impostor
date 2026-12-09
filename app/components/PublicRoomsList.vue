@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { PublicRoomListItem, PublicRoomsResponse } from '~/types/game';
-import { categories } from '~/data/words';
+import { categories } from '~/data/categories';
 
 const loading = ref(false);
 const error = ref<string>('');

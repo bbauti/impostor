@@ -6,7 +6,6 @@ export default defineNuxtConfig({
     "@nuxt/icon",
     "@nuxt/image",
     "@nuxt/ui",
-    "@nuxtjs/mdc",
     "vue-sonner/nuxt",
     "@vite-pwa/nuxt",
   ],
@@ -124,6 +123,9 @@ export default defineNuxtConfig({
 
   css: ["~/assets/css/main.css"],
 
+  // Prose components without @nuxtjs/mdc, which shipped a markdown parser to every visitor.
+  ui: { prose: true },
+
   // Router optimizations
   router: {
     options: {
@@ -153,25 +155,16 @@ export default defineNuxtConfig({
     nitro: { devProxy: { "/api/rooms": "http://localhost:8787/api/rooms" } },
   },
 
-  // Build optimizations
-  build: {
-    transpile: [],
-  },
-
   sourcemap: { client: "hidden" },
 
-  // Enable features for better performance
+  // One cached stylesheet instead of ~250 KB of CSS inlined into every HTML response.
   features: {
-    inlineStyles: true,
+    inlineStyles: false,
   },
 
-  // Performance optimizations
   experimental: {
     payloadExtraction: false,
-    // Enable render JSON payload as inline script
     inlineRouteRules: true,
-    // Enable headNext for better head management
-    headNext: true,
   },
   compatibilityDate: "2025-07-15",
 
@@ -185,38 +178,17 @@ export default defineNuxtConfig({
     // Wrapped by worker/index.ts, which adds the game server (see wrangler.jsonc).
     preset: "cloudflare_module",
     minify: true,
-    compressPublicAssets: {
-      gzip: true,
-      brotli: true,
-    },
     prerender: {
       crawlLinks: true,
       routes: ["/"],
     },
   },
 
-  // Vue and Vite optimizations
   vite: {
     build: {
-      minify: "esbuild",
-      cssCodeSplit: true,
       target: "esnext",
       chunkSizeWarningLimit: 1000,
-      cssMinify: true,
-      modulePreload: {
-        polyfill: false,
-      },
-    },
-    // Enable CSS optimization
-    css: {
-      devSourcemap: false,
-    },
-    // Enable esbuild optimizations
-    esbuild: {
-      legalComments: "none",
-    },
-    optimizeDeps: {
-      include: ["@vueuse/core"],
+      modulePreload: { polyfill: false },
     },
   },
 
@@ -256,7 +228,7 @@ export default defineNuxtConfig({
       enabled: false,
     },
     registerType: "autoUpdate",
-    workbox: {
+    generateSW: {
       navigateFallback: null,
       globPatterns: [
         "**/*.{js,css,html,png,jpg,jpeg,gif,svg,woff,woff2,ttf,eot,ico,ogg}",

@@ -1,5 +1,5 @@
 // Pure game rules shared by the room server and its tests.
-import { categories } from '../app/data/words.ts'
+import { categories } from '../app/data/categories.ts'
 import {
   MAX_IMPOSTORS,
   MAX_PLAYERS,

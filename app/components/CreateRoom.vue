@@ -1,25 +1,30 @@
 <script setup lang="ts">
-import * as z from 'zod';
 import { useOnline } from '@vueuse/core';
-import { categories } from '~/data/words';
+import { categories } from '~/data/categories';
 import { MIN_PLAYERS, MAX_PLAYERS, MIN_IMPOSTORS, MAX_IMPOSTORS, DEFAULT_TIME_LIMIT } from '~/utils/constants';
+import type { FormError } from '@nuxt/ui';
 import type { GameSettings } from '~/types/game';
 
 const isOnline = useOnline();
 
-const schema = z.object({
-  words: z.array(z.string(), { error: 'Debes seleccionar al menos un conjunto' }).min(1, 'Debes seleccionar al menos un conjunto'),
-  players: z.number({ error: 'La cantidad de jugadores es requerida' }).min(3, 'Se necesitan al menos 3 jugadores'),
-  spies: z.number({ error: 'La cantidad de espías es requerida' }).min(1, 'Se necesitan al menos 1 espía'),
-  timer: z.number({ error: 'El temporizador es requerido' }).min(5, 'El temporizador debe ser como mínimo 5 minutos'),
-  isPublic: z.boolean().optional(),
-  showCategoryToImpostor: z.boolean().optional()
-}).refine(data => data.spies < data.players, {
-  message: 'Debe haber al menos un jugador sin ser espía',
-  path: ['spies']
-});
+interface Schema {
+  words: string[];
+  players: number;
+  spies: number;
+  timer: number;
+  isPublic?: boolean;
+  showCategoryToImpostor?: boolean;
+}
 
-type Schema = z.output<typeof schema>;
+const validate = (s: Partial<Schema>): FormError[] => {
+  const errors: FormError[] = [];
+  if (!s.words?.length) errors.push({ name: 'words', message: 'Debes seleccionar al menos un conjunto' });
+  if (!s.players || s.players < 3) errors.push({ name: 'players', message: 'Se necesitan al menos 3 jugadores' });
+  if (!s.spies || s.spies < 1) errors.push({ name: 'spies', message: 'Se necesitan al menos 1 espía' });
+  else if (s.players && s.spies >= s.players) errors.push({ name: 'spies', message: 'Debe haber al menos un jugador sin ser espía' });
+  if (!s.timer || s.timer < 5) errors.push({ name: 'timer', message: 'El temporizador debe ser como mínimo 5 minutos' });
+  return errors;
+};
 
 const state = ref<Partial<Schema>>({
   words: undefined,
@@ -114,7 +119,7 @@ const createOfflineGame = () => {
 
 <template>
   <UForm
-    :schema="schema"
+    :validate="validate"
     :state="state"
     :validate-on="['input', 'change']"
     class="flex flex-col gap-3"

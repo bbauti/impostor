@@ -1,12 +1,15 @@
 <script setup lang="ts">
-import * as z from 'zod';
-import type { FormSubmitEvent } from '@nuxt/ui';
+import type { FormError, FormSubmitEvent } from '@nuxt/ui';
 
-const schema = z.object({
-  code: z.string({ error: 'El codigo es requerido' }).min(6, 'Tienen que ser 6 caracteres como minimo')
-});
+interface Schema {
+  code: string;
+}
 
-type Schema = z.output<typeof schema>;
+const validate = (state: Partial<Schema>): FormError[] => {
+  if (!state.code) return [{ name: 'code', message: 'El codigo es requerido' }];
+  if (state.code.trim().length < 6) return [{ name: 'code', message: 'Tienen que ser 6 caracteres como minimo' }];
+  return [];
+};
 
 const state = reactive<Partial<Schema>>({
   code: undefined
@@ -16,7 +19,7 @@ const loading = ref(false);
 const error = ref<string>('');
 
 const onSubmit = async (event: FormSubmitEvent<Schema>) => {
-  const roomCode = event.data.code;
+  const roomCode = event.data.code.trim().toUpperCase();
 
   loading.value = true;
   error.value = '';
@@ -37,7 +40,7 @@ const onSubmit = async (event: FormSubmitEvent<Schema>) => {
 <template>
   <UForm
     ref="form"
-    :schema="schema"
+    :validate="validate"
     :state="state"
     :validate-on="['change']"
     class="flex gap-2 items-center"
@@ -54,7 +57,7 @@ const onSubmit = async (event: FormSubmitEvent<Schema>) => {
       <div class="flex gap-2 items-center">
         <UInput
           v-model="state.code"
-          placeholder="2o4xu97cnqw"
+          placeholder="ABC234"
           class="w-full"
         />
         <UButton
