@@ -227,13 +227,20 @@ export default defineNuxtConfig({
     devOptions: {
       enabled: false,
     },
-    registerType: "autoUpdate",
+    // Registered in plugins/sw.client.ts: the stock plugin reloads the page when a new version activates.
+    client: { registerPlugin: false },
     generateSW: {
+      skipWaiting: true,
+      clientsClaim: true,
       navigateFallback: null,
-      globPatterns: [
-        "**/*.{js,css,html,png,jpg,jpeg,gif,svg,woff,woff2,ttf,eot,ico,ogg}",
-      ],
+      globPatterns: ["**/*.{js,css,png,jpg,jpeg,gif,svg,woff,woff2,ttf,eot,ico,ogg}"],
       runtimeCaching: [
+        // Fresh HTML when online, the last copy when offline.
+        {
+          urlPattern: ({ request }) => request.mode === "navigate",
+          handler: "NetworkFirst",
+          options: { cacheName: "pages", networkTimeoutSeconds: 3, expiration: { maxEntries: 10 } },
+        },
         {
           urlPattern: /^https:\/\/.*\.(png|jpg|jpeg|gif|svg|ico|ogg)$/,
           handler: "CacheFirst",
